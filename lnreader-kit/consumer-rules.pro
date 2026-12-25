@@ -1,0 +1,3 @@
+-keep class com.dokar.quickjs.** { *; }
+-dontwarn com.dokar.quickjs.**
+-keep class com.lnreader.kit.runtime.** { *; }
