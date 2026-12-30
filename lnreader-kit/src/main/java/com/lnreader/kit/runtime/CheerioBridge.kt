@@ -239,6 +239,14 @@ class CheerioBridge(
         for (el in resolveIds(idsJson)) el.prepend(html)
     }
 
+    fun after(idsJson: String, html: String) {
+        for (el in resolveIds(idsJson)) el.after(html)
+    }
+
+    fun before(idsJson: String, html: String) {
+        for (el in resolveIds(idsJson)) el.before(html)
+    }
+
     fun replaceWith(idsJson: String, html: String) {
         for (el in resolveIds(idsJson)) {
             val fragment = Jsoup.parseBodyFragment(html).body().childNodes()

@@ -349,8 +349,16 @@
         return '';
       });
     },
-    fetchViaWebview: function () {
-      return Promise.resolve({ ok: false, html: '' });
+    fetchViaWebview: function (url, options) {
+      if (typeof __fetchBridge.fetchViaWebview !== 'function') {
+        return Promise.resolve({ ok: false, url: String(url || ''), html: '', title: '' });
+      }
+      return __fetchBridge.fetchViaWebview(
+        String(url || ''),
+        JSON.stringify(options || {})
+      ).then(function (resJson) {
+        return JSON.parse(resJson);
+      });
     },
     fetchProto: function () {
       return Promise.reject(new Error('fetchProto is not supported in lnreader-kit'));
@@ -601,6 +609,16 @@
       return obj;
     };
 
+    obj.after = function (html) {
+      __cheerioBridge.after(idsJson, String(html));
+      return obj;
+    };
+
+    obj.before = function (html) {
+      __cheerioBridge.before(idsJson, String(html));
+      return obj;
+    };
+
     obj.replaceWith = function (html) {
       __cheerioBridge.replaceWith(idsJson, String(html));
       return obj;
@@ -804,10 +822,10 @@
         else if (typeof expires === 'number') expMillis = expires;
         __storageBridge.set(String(key), JSON.stringify(value === undefined ? null : value), expMillis);
       },
-      get: function (key) {
-        var raw = __storageBridge.get(String(key));
-        if (raw === null || raw === undefined) return undefined;
-        return JSON.parse(String(raw));
+      get: function (key, raw) {
+        var res = __storageBridge.get(String(key), Boolean(raw));
+        if (res === null || res === undefined) return undefined;
+        return JSON.parse(String(res));
       },
       getAllKeys: function () {
         return JSON.parse(String(__storageBridge.getAllKeys()));
@@ -819,8 +837,18 @@
         __storageBridge.clearAll();
       },
     },
-    localStorage: { get: function () { return {}; } },
-    sessionStorage: { get: function () { return {}; } },
+    localStorage: {
+      get: function () {
+        var raw = __storageBridge.getLocalStorage();
+        return raw ? JSON.parse(String(raw)) : undefined;
+      },
+    },
+    sessionStorage: {
+      get: function () {
+        var raw = __storageBridge.getSessionStorage();
+        return raw ? JSON.parse(String(raw)) : undefined;
+      },
+    },
   };
 
   var isAbsoluteUrlLib = {
@@ -836,7 +864,7 @@
   };
 
   var defaultCoverLib = {
-    defaultCover: '',
+    defaultCover: 'https://github.com/lnreader/lnreader-plugins/blob/master/public/static/coverNotAvailable.webp?raw=true',
   };
 
   var PluginError = {
@@ -887,16 +915,50 @@
     },
   };
 
+  function bytesToBase64(bytes) {
+    if (!bytes) return '';
+    if (typeof bytes === 'string') return global.btoa(bytes);
+    var out = '';
+    var len = bytes.length || 0;
+    for (var i = 0; i < len; i++) {
+      out += String.fromCharCode(bytes[i] & 0xff);
+    }
+    return String(__cryptoBridge.encodeLatin1Base64(out));
+  }
+
+  function base64ToUint8Array(b64) {
+    var arr = JSON.parse(String(__cryptoBridge.decodeBase64ToByteList(String(b64 || ''))));
+    if (typeof Uint8Array !== 'undefined') {
+      return new Uint8Array(arr);
+    }
+    return arr;
+  }
+
   var aesLib = {
     gcm: function (key, iv) {
+      var keyB64 = bytesToBase64(key);
+      var ivB64 = bytesToBase64(iv);
       return {
-        encrypt: function () {
-          throw new Error('AES-GCM binary encrypt not yet bridged');
+        encrypt: function (plain) {
+          var cipherB64 = String(__cryptoBridge.aesGcmEncryptBase64(bytesToBase64(plain), keyB64, ivB64));
+          return base64ToUint8Array(cipherB64);
         },
-        decrypt: function () {
-          throw new Error('AES-GCM binary decrypt not yet bridged');
+        decrypt: function (cipher) {
+          var plainB64 = String(__cryptoBridge.aesGcmDecryptBase64(bytesToBase64(cipher), keyB64, ivB64));
+          return base64ToUint8Array(plainB64);
         },
       };
+    },
+  };
+
+  var utilsLib = {
+    utf8ToBytes: function (str) {
+      var b64 = String(__cryptoBridge.encodeBase64(String(str || '')));
+      return base64ToUint8Array(b64);
+    },
+    bytesToUtf8: function (bytes) {
+      var b64 = bytesToBase64(bytes);
+      return String(__cryptoBridge.decodeBase64(b64));
     },
   };
 
@@ -911,6 +973,7 @@
     '@libs/defaultCover': defaultCoverLib,
     '@libs/pluginError': pluginErrorLib,
     '@libs/aes': aesLib,
+    '@libs/utils': utilsLib,
     'dayjs': dayjs,
     'urlencode': urlencodeLib,
     'htmlparser2': htmlparser2Lib,

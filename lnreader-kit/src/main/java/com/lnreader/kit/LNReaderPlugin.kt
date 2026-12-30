@@ -4,6 +4,7 @@ import com.lnreader.kit.model.FilterOption
 import com.lnreader.kit.model.ImageRequestInit
 import com.lnreader.kit.model.NovelItem
 import com.lnreader.kit.model.PluginFilter
+import com.lnreader.kit.model.PluginSetting
 import com.lnreader.kit.model.PopularNovelsOptions
 import com.lnreader.kit.model.SourceNovel
 import com.lnreader.kit.model.SourcePage
@@ -24,6 +25,7 @@ interface LNReaderPlugin : Closeable {
     val customCSS: String?
     val imageRequestInit: ImageRequestInit?
     val filters: Map<String, PluginFilter>
+    val pluginSettings: Map<String, PluginSetting>
     val webStorageUtilized: Boolean
 
     /**

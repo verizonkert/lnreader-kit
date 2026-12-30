@@ -4,6 +4,7 @@ import com.lnreader.kit.model.FilterType
 import com.lnreader.kit.model.FilterValue
 import com.lnreader.kit.model.NovelStatus
 import com.lnreader.kit.model.PluginFilter
+import com.lnreader.kit.model.PluginSetting
 import com.lnreader.kit.model.PopularNovelsOptions
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockResponse
@@ -268,6 +269,108 @@ class LNReaderPluginRuntimeTest {
 
         // 5. resolveUrl
         assertEquals("$baseUrl/novel/solo-leveling", plugin.resolveUrl("/novel/solo-leveling"))
+
+        // 6. default imageRequestInit User-Agent
+        assertEquals(
+            LNReaderConfig.DEFAULT_USER_AGENT,
+            plugin.imageRequestInit?.headers?.get("User-Agent")
+        )
+
+        plugin.close()
+    }
+
+    @Test
+    fun `supports pluginSettings, aes, utils, defaultCover, raw storage, webStorage, and webview hooks`() = runTest {
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        server.enqueue(MockResponse().setResponseCode(403).setBody("Just a moment... cf-browser-verification"))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("passed-challenge"))
+
+        var challengeVerifiedUrl: String? = null
+        val storage = InMemoryPluginStorage()
+        storage.setLocalStorage("parityPlugin", mapOf("authToken" to "tok_123"))
+        storage.setSessionStorage("parityPlugin", mapOf("sessId" to "sess_456"))
+
+        val kit = LNReaderKit(
+            LNReaderConfig(
+                storage = storage,
+                webviewFetchHandler = WebviewFetchHandler { url, _, _ ->
+                    WebviewFetchResult(ok = true, url = url, html = "<p>from-webview</p>", title = "WV")
+                },
+                challengeHandler = ChallengeHandler { url, _ ->
+                    challengeVerifiedUrl = url
+                    true
+                },
+            )
+        )
+
+        val script = """
+            var fetchLib = require("@libs/fetch");
+            var aes = require("@libs/aes");
+            var utils = require("@libs/utils");
+            var storageLib = require("@libs/storage");
+            var defaultCover = require("@libs/defaultCover").defaultCover;
+
+            function ParityPlugin() {
+                this.id = "parityPlugin";
+                this.name = "Parity Plugin";
+                this.icon = "icon.png";
+                this.site = "$baseUrl";
+                this.version = "1.0.0";
+                this.webStorageUtilized = true;
+                this.pluginSettings = {
+                    hideLocked: { label: "Hide Locked", type: "Switch", value: true },
+                    serverUrl: { label: "Server URL", type: "Text", value: "https://komga.local" }
+                };
+            }
+
+            ParityPlugin.prototype.parseChapter = async function(path) {
+                var key = utils.utf8ToBytes("0123456789abcdef");
+                var iv = utils.utf8ToBytes("abcdef012345");
+                var cipher = aes.gcm(key, iv);
+                var encrypted = cipher.encrypt(utils.utf8ToBytes("hello-aes"));
+                var decrypted = utils.bytesToUtf8(cipher.decrypt(encrypted));
+
+                storageLib.storage.set("itemKey", "itemVal");
+                var rawItem = storageLib.storage.get("itemKey", true);
+                var ls = storageLib.localStorage.get();
+                var ss = storageLib.sessionStorage.get();
+
+                var wv = await fetchLib.fetchViaWebview(this.site + "/wv");
+                var challengeText = await fetchLib.fetchText(this.site + "/protected");
+
+                return JSON.stringify({
+                    decrypted: decrypted,
+                    defaultCover: defaultCover,
+                    rawValue: rawItem && rawItem.value,
+                    hasCreated: Boolean(rawItem && rawItem.created),
+                    lsToken: ls && ls.authToken,
+                    ssId: ss && ss.sessId,
+                    wvHtml: wv && wv.html,
+                    challengeText: challengeText
+                });
+            };
+
+            exports.default = new ParityPlugin();
+        """.trimIndent()
+
+        val plugin = kit.loadPluginFromScript(script)
+        assertEquals(2, plugin.pluginSettings.size)
+        val hideLocked = plugin.pluginSettings["hideLocked"] as PluginSetting.Switch
+        assertTrue(hideLocked.defaultValue)
+        val serverUrl = plugin.pluginSettings["serverUrl"] as PluginSetting.Text
+        assertEquals("https://komga.local", serverUrl.defaultValue)
+        assertTrue(plugin.webStorageUtilized)
+
+        val out = plugin.parseChapter("/any")
+        assertTrue(out.contains("\"decrypted\":\"hello-aes\""))
+        assertTrue(out.contains("coverNotAvailable.webp?raw=true"))
+        assertTrue(out.contains("\"rawValue\":\"itemVal\""))
+        assertTrue(out.contains("\"hasCreated\":true"))
+        assertTrue(out.contains("\"lsToken\":\"tok_123\""))
+        assertTrue(out.contains("\"ssId\":\"sess_456\""))
+        assertTrue(out.contains("\"wvHtml\":\"<p>from-webview</p>\""))
+        assertTrue(out.contains("\"challengeText\":\"passed-challenge\""))
+        assertEquals("$baseUrl/protected", challengeVerifiedUrl)
 
         plugin.close()
     }

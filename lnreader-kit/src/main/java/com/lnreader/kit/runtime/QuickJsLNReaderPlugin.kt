@@ -8,6 +8,8 @@ import com.lnreader.kit.LNReaderPlugin
 import com.lnreader.kit.PluginExecutionException
 import com.lnreader.kit.PluginLoadException
 import com.lnreader.kit.PluginStorage
+import com.lnreader.kit.WebviewFetchHandler
+import com.lnreader.kit.WebviewFetchOptions
 import com.lnreader.kit.model.ChapterItem
 import com.lnreader.kit.model.FilterOption
 import com.lnreader.kit.model.FilterType
@@ -16,7 +18,10 @@ import com.lnreader.kit.model.ImageRequestInit
 import com.lnreader.kit.model.NovelInfoItem
 import com.lnreader.kit.model.NovelItem
 import com.lnreader.kit.model.PluginFilter
+import com.lnreader.kit.model.PluginSetting
+import com.lnreader.kit.model.PluginSettingType
 import com.lnreader.kit.model.PopularNovelsOptions
+import com.lnreader.kit.model.SettingOption
 import com.lnreader.kit.model.SourceNovel
 import com.lnreader.kit.model.SourcePage
 import com.lnreader.kit.network.HttpBridge
@@ -58,6 +63,7 @@ class QuickJsLNReaderPlugin private constructor(
     private val httpBridge: HttpBridge,
     private val storage: PluginStorage,
     private val timeoutMs: Long,
+    private val webviewFetchHandler: WebviewFetchHandler?,
 ) : LNReaderPlugin {
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -93,6 +99,8 @@ class QuickJsLNReaderPlugin private constructor(
     override var imageRequestInit: ImageRequestInit? = null
         private set
     override var filters: Map<String, PluginFilter> = emptyMap()
+        private set
+    override var pluginSettings: Map<String, PluginSetting> = emptyMap()
         private set
     override var webStorageUtilized: Boolean = false
         private set
@@ -134,7 +142,8 @@ class QuickJsLNReaderPlugin private constructor(
                 customCSS: plugin.customCSS || null,
                 webStorageUtilized: Boolean(plugin.webStorageUtilized),
                 imageRequestInit: plugin.imageRequestInit || null,
-                filters: plugin.filters || null
+                filters: plugin.filters || null,
+                pluginSettings: plugin.pluginSettings || null
               });
             })();
             """.trimIndent()
@@ -149,8 +158,9 @@ class QuickJsLNReaderPlugin private constructor(
         customJS = metaObj["customJS"]?.jsonPrimitive?.contentOrNull
         customCSS = metaObj["customCSS"]?.jsonPrimitive?.contentOrNull
         webStorageUtilized = metaObj["webStorageUtilized"]?.jsonPrimitive?.booleanOrNull ?: false
-        imageRequestInit = parseImageRequestInit(metaObj["imageRequestInit"])
+        imageRequestInit = ensureImageUserAgent(parseImageRequestInit(metaObj["imageRequestInit"]))
         filters = parseFilters(metaObj["filters"])
+        pluginSettings = parsePluginSettings(metaObj["pluginSettings"])
     }
 
     private fun bindBridges() {
@@ -242,6 +252,12 @@ class QuickJsLNReaderPlugin private constructor(
             function("prepend") { args ->
                 cheerioBridge.prepend(args[0] as String, args[1] as String)
             }
+            function("after") { args ->
+                cheerioBridge.after(args[0] as String, args[1] as String)
+            }
+            function("before") { args ->
+                cheerioBridge.before(args[0] as String, args[1] as String)
+            }
             function("replaceWith") { args ->
                 cheerioBridge.replaceWith(args[0] as String, args[1] as String)
             }
@@ -275,6 +291,18 @@ class QuickJsLNReaderPlugin private constructor(
             function("urlDecode") { args ->
                 cryptoBridge.urlDecode(args[0] as String)
             }
+            function("encodeLatin1Base64") { args ->
+                cryptoBridge.encodeLatin1Base64(args[0] as String)
+            }
+            function("decodeBase64ToByteList") { args ->
+                cryptoBridge.decodeBase64ToByteList(args[0] as String)
+            }
+            function("aesGcmDecryptBase64") { args ->
+                cryptoBridge.aesGcmDecryptBase64(args[0] as String, args[1] as String, args[2] as String)
+            }
+            function("aesGcmEncryptBase64") { args ->
+                cryptoBridge.aesGcmEncryptBase64(args[0] as String, args[1] as String, args[2] as String)
+            }
         }
 
         quickJs.define("__fetchBridge") {
@@ -305,7 +333,7 @@ class QuickJsLNReaderPlugin private constructor(
                 } else null
 
                 val resp = withContext(Dispatchers.IO) {
-                    httpBridge.execute(
+                    httpBridge.executeWithChallengeRetry(
                         url = url,
                         method = method,
                         headers = headersMap,
@@ -331,6 +359,32 @@ class QuickJsLNReaderPlugin private constructor(
                     put("bodyBase64", JsonPrimitive(resp.base64()))
                 }
                 json.encodeToString(JsonObject.serializer(), respJson)
+            }
+
+            asyncFunction("fetchViaWebview") { args ->
+                val url = args[0] as String
+                val optionsJson = args.getOrNull(1) as? String ?: "{}"
+                val handler = webviewFetchHandler
+                if (handler == null) {
+                    return@asyncFunction """{"ok":false,"url":"","html":"","title":""}"""
+                }
+                val optsObj = json.parseToJsonElement(optionsJson).jsonObject
+                val options = WebviewFetchOptions(
+                    waitForSelector = optsObj["waitForSelector"]?.jsonPrimitive?.contentOrNull,
+                    timeoutMs = optsObj["timeoutMs"]?.jsonPrimitive?.doubleOrNull?.toLong(),
+                    settleMs = optsObj["settleMs"]?.jsonPrimitive?.doubleOrNull?.toLong(),
+                    userAgent = optsObj["userAgent"]?.jsonPrimitive?.contentOrNull,
+                )
+                val res = withContext(Dispatchers.IO) {
+                    handler.fetchViaWebview(url = url, site = site, options = options)
+                }
+                val resObj = buildJsonObject {
+                    put("ok", JsonPrimitive(res.ok))
+                    put("url", JsonPrimitive(res.url))
+                    put("html", JsonPrimitive(res.html))
+                    put("title", JsonPrimitive(res.title))
+                }
+                json.encodeToString(JsonObject.serializer(), resObj)
             }
         }
 
@@ -369,14 +423,47 @@ class QuickJsLNReaderPlugin private constructor(
             }
             function("get") { args ->
                 val key = args[0] as String
+                val raw = args.getOrNull(1) as? Boolean ?: false
                 val pluginId = id.ifEmpty { pluginIdHint ?: "unknown" }
                 val value = storage.get(pluginId, key) ?: return@function null
-                when (value) {
-                    is String -> json.encodeToString(JsonPrimitive(value))
-                    is Boolean -> json.encodeToString(JsonPrimitive(value))
-                    is Number -> json.encodeToString(JsonPrimitive(value))
-                    else -> value.toString()
+                val valueElement: JsonElement = when (value) {
+                    is String -> JsonPrimitive(value)
+                    is Boolean -> JsonPrimitive(value)
+                    is Number -> JsonPrimitive(value)
+                    else -> try {
+                        json.parseToJsonElement(value.toString())
+                    } catch (_: Exception) {
+                        JsonPrimitive(value.toString())
+                    }
                 }
+                if (raw) {
+                    val created = storage.getCreatedAtMillis(pluginId, key) ?: System.currentTimeMillis()
+                    val expires = storage.getExpiresAtMillis(pluginId, key)
+                    val obj = buildJsonObject {
+                        put("created", JsonPrimitive(created))
+                        put("value", valueElement)
+                        if (expires != null) put("expires", JsonPrimitive(expires))
+                    }
+                    json.encodeToString(JsonObject.serializer(), obj)
+                } else {
+                    json.encodeToString(JsonElement.serializer(), valueElement)
+                }
+            }
+            function("getLocalStorage") {
+                val pluginId = id.ifEmpty { pluginIdHint ?: "unknown" }
+                val map = storage.getLocalStorage(pluginId)
+                val obj = buildJsonObject {
+                    for ((k, v) in map) put(k, JsonPrimitive(v))
+                }
+                json.encodeToString(JsonObject.serializer(), obj)
+            }
+            function("getSessionStorage") {
+                val pluginId = id.ifEmpty { pluginIdHint ?: "unknown" }
+                val map = storage.getSessionStorage(pluginId)
+                val obj = buildJsonObject {
+                    for ((k, v) in map) put(k, JsonPrimitive(v))
+                }
+                json.encodeToString(JsonObject.serializer(), obj)
             }
             function("getAllKeys") {
                 val pluginId = id.ifEmpty { pluginIdHint ?: "unknown" }
@@ -689,6 +776,64 @@ class QuickJsLNReaderPlugin private constructor(
         }
     }
 
+    private fun ensureImageUserAgent(init: ImageRequestInit?): ImageRequestInit {
+        if (init == null) {
+            return ImageRequestInit(headers = mapOf("User-Agent" to httpBridge.defaultUserAgent))
+        }
+        val hasUa = init.headers.keys.any { it.equals("User-Agent", ignoreCase = true) }
+        if (hasUa) return init
+        val updatedHeaders = init.headers.toMutableMap()
+        updatedHeaders["User-Agent"] = httpBridge.defaultUserAgent
+        return init.copy(headers = updatedHeaders)
+    }
+
+    private fun parsePluginSettings(raw: JsonElement?): Map<String, PluginSetting> {
+        val obj = raw as? JsonObject ?: return emptyMap()
+        val result = linkedMapOf<String, PluginSetting>()
+        for ((key, value) in obj) {
+            val entry = value as? JsonObject ?: continue
+            val type = PluginSettingType.fromJsValue(entry["type"]?.jsonPrimitive?.contentOrNull)
+            val label = entry["label"]?.jsonPrimitive?.contentOrNull ?: key
+            val valElem = entry["value"]
+            val setting: PluginSetting = when (type) {
+                PluginSettingType.TEXT -> PluginSetting.Text(
+                    key = key,
+                    label = label,
+                    defaultValue = valElem?.jsonPrimitive?.contentOrNull ?: "",
+                )
+                PluginSettingType.SWITCH -> PluginSetting.Switch(
+                    key = key,
+                    label = label,
+                    defaultValue = valElem?.jsonPrimitive?.booleanOrNull ?: false,
+                )
+                PluginSettingType.SELECT -> PluginSetting.Select(
+                    key = key,
+                    label = label,
+                    defaultValue = valElem?.jsonPrimitive?.contentOrNull ?: "",
+                    options = parseSettingOptions(entry["options"]),
+                )
+                PluginSettingType.CHECKBOX_GROUP -> PluginSetting.CheckboxGroup(
+                    key = key,
+                    label = label,
+                    defaultValue = parseStringList(valElem),
+                    options = parseSettingOptions(entry["options"]),
+                )
+            }
+            result[key] = setting
+        }
+        return result
+    }
+
+    private fun parseSettingOptions(raw: JsonElement?): List<SettingOption> {
+        val arr = raw as? JsonArray ?: return emptyList()
+        return arr.mapNotNull { item ->
+            val obj = item as? JsonObject ?: return@mapNotNull null
+            val label = obj["label"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+            val value = obj["value"]?.jsonPrimitive?.contentOrNull ?: ""
+            SettingOption(label = label, value = value)
+        }
+    }
+
     private fun parseImageRequestInit(raw: JsonElement?): ImageRequestInit? {
         val obj = raw as? JsonObject ?: return null
         val headersObj = obj["headers"] as? JsonObject
@@ -783,6 +928,7 @@ class QuickJsLNReaderPlugin private constructor(
             httpBridge: HttpBridge,
             storage: PluginStorage,
             timeoutMs: Long,
+            webviewFetchHandler: WebviewFetchHandler? = null,
         ): QuickJsLNReaderPlugin {
             val instance = QuickJsLNReaderPlugin(
                 script = script,
@@ -790,6 +936,7 @@ class QuickJsLNReaderPlugin private constructor(
                 httpBridge = httpBridge,
                 storage = storage,
                 timeoutMs = timeoutMs,
+                webviewFetchHandler = webviewFetchHandler,
             )
             try {
                 instance.initialize()

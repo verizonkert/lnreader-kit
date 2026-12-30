@@ -69,6 +69,7 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.okhttp.mockwebserver)
+    testImplementation(libs.okhttp.tls)
     testImplementation(libs.quickjs.kt.jvm)
 }
 
@@ -77,7 +78,7 @@ publishing {
         register<MavenPublication>("release") {
             groupId = "com.github.lnreader"
             artifactId = "lnreader-kit"
-            version = "1.0.0"
+            version = "1.1.0"
 
             afterEvaluate {
                 from(components["release"])

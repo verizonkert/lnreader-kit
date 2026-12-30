@@ -1,8 +1,45 @@
 package com.lnreader.kit
 
+import com.lnreader.kit.network.LetsEncryptTlsSupport.withLetsEncryptGenYSupport
 import okhttp3.OkHttpClient
 import java.io.File
 import java.util.concurrent.TimeUnit
+
+/**
+ * Optional handler for `fetchViaWebview(url, options)` calls from LNReader plugins.
+ */
+data class WebviewFetchOptions(
+    val waitForSelector: String? = null,
+    val timeoutMs: Long? = null,
+    val settleMs: Long? = null,
+    val userAgent: String? = null,
+)
+
+data class WebviewFetchResult(
+    val ok: Boolean,
+    val url: String = "",
+    val html: String = "",
+    val title: String = "",
+)
+
+fun interface WebviewFetchHandler {
+    suspend fun fetchViaWebview(
+        url: String,
+        site: String,
+        options: WebviewFetchOptions,
+    ): WebviewFetchResult
+}
+
+/**
+ * Optional handler invoked when `fetchApi` / `fetchText` encounters a site check (Cloudflare/Captcha).
+ * Return `true` if the user passed the check (and cookies were synced into `okHttpClient`).
+ */
+fun interface ChallengeHandler {
+    suspend fun verifyChallenge(
+        url: String,
+        userAgent: String?,
+    ): Boolean
+}
 
 /**
  * Configuration for [LNReaderKit].
@@ -13,6 +50,8 @@ data class LNReaderConfig(
     val cacheDir: File? = null,
     val storage: PluginStorage = InMemoryPluginStorage(),
     val jsTimeoutMs: Long = 30_000L,
+    val webviewFetchHandler: WebviewFetchHandler? = null,
+    val challengeHandler: ChallengeHandler? = null,
 ) {
     companion object {
         const val DEFAULT_USER_AGENT =
@@ -27,6 +66,7 @@ data class LNReaderConfig(
             .writeTimeout(30, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
+            .withLetsEncryptGenYSupport()
             .build()
     }
 }

@@ -1,5 +1,6 @@
 package com.lnreader.kit.network
 
+import com.lnreader.kit.ChallengeHandler
 import okhttp3.FormBody
 import okhttp3.Headers.Companion.toHeaders
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
@@ -36,8 +37,36 @@ data class HttpResponseData(
  */
 class HttpBridge(
     private val client: OkHttpClient,
-    private val defaultUserAgent: String,
+    val defaultUserAgent: String,
+    private val challengeHandler: ChallengeHandler? = null,
 ) {
+    suspend fun executeWithChallengeRetry(
+        url: String,
+        method: String = "GET",
+        headers: Map<String, String> = emptyMap(),
+        bodyString: String? = null,
+        formEntries: List<Pair<String, String>>? = null,
+        isMultipart: Boolean = false,
+    ): HttpResponseData {
+        val first = execute(url, method, headers, bodyString, formEntries, isMultipart)
+        if (challengeHandler != null && isChallengeResponse(first)) {
+            val ua = headers.entries.lastOrNull { it.key.equals("User-Agent", ignoreCase = true) }?.value
+                ?: defaultUserAgent
+            val passed = challengeHandler.verifyChallenge(first.url.ifEmpty { url }, ua)
+            if (passed) {
+                return execute(url, method, headers, bodyString, formEntries, isMultipart)
+            }
+        }
+        return first
+    }
+
+    private fun isChallengeResponse(resp: HttpResponseData): Boolean {
+        if (resp.status !in listOf(403, 429, 503)) return false
+        val body = resp.text()
+        return body.contains("cf-browser-verification") ||
+            body.contains("Just a moment...") ||
+            body.contains("cf_chl_opt")
+    }
     fun execute(
         url: String,
         method: String = "GET",

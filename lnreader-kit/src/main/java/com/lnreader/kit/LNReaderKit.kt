@@ -30,6 +30,7 @@ class LNReaderKit(
     private val httpBridge = HttpBridge(
         client = config.okHttpClient,
         defaultUserAgent = config.userAgent,
+        challengeHandler = config.challengeHandler,
     )
 
     /**
@@ -59,6 +60,7 @@ class LNReaderKit(
         httpBridge = httpBridge,
         storage = config.storage,
         timeoutMs = config.jsTimeoutMs,
+        webviewFetchHandler = config.webviewFetchHandler,
     )
 
     /**
