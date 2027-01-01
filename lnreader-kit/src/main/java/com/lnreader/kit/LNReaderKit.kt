@@ -1,6 +1,7 @@
 package com.lnreader.kit
 
 import com.lnreader.kit.model.PluginMetadata
+import com.lnreader.kit.model.PluginUpdate
 import com.lnreader.kit.network.HttpBridge
 import com.lnreader.kit.network.PluginRepository
 import com.lnreader.kit.runtime.QuickJsLNReaderPlugin
@@ -62,6 +63,38 @@ class LNReaderKit(
         timeoutMs = config.jsTimeoutMs,
         webviewFetchHandler = config.webviewFetchHandler,
     )
+
+    /**
+     * Checks [repoUrl] for available updates to [installed] plugins.
+     */
+    suspend fun checkForUpdates(
+        installed: List<PluginMetadata>,
+        repoUrl: String = LNReaderConfig.DEFAULT_REPO_URL,
+    ): List<PluginUpdate> = repository.checkForUpdates(installed, repoUrl)
+
+    /**
+     * Checks [repoUrl] for available updates to [installedVersions] (`pluginId -> version`).
+     */
+    suspend fun checkForUpdates(
+        installedVersions: Map<String, String>,
+        repoUrl: String = LNReaderConfig.DEFAULT_REPO_URL,
+    ): List<PluginUpdate> = repository.checkForUpdates(installedVersions, repoUrl)
+
+    /**
+     * Updates a plugin by removing older cached `.js` versions, downloading [metadata],
+     * and returning a newly initialized [LNReaderPlugin].
+     */
+    suspend fun updatePlugin(metadata: PluginMetadata): LNReaderPlugin {
+        repository.removeCachedPlugin(metadata.id, keepVersion = metadata.version)
+        return loadPlugin(metadata)
+    }
+
+    /**
+     * Removes any cached `.js` files for [pluginId].
+     */
+    fun removeCachedPlugin(pluginId: String) {
+        repository.removeCachedPlugin(pluginId)
+    }
 
     /**
      * Clears cached plugin scripts if `cacheDir` was configured.
