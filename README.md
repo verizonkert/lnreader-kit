@@ -4,8 +4,8 @@ An Android Kotlin library kit for loading and executing [LNReader/lnreader-plugi
 
 ## Features
 
-- **Repository Catalog (`plugins.min.json`)**: Fetch and parse `PluginMetadata` from the official `LNReader/lnreader-plugins` repository or any compatible custom repo URL.
-- **Script Caching**: Optional disk caching of downloaded `.js` plugin bundles keyed by plugin `id` and `version`.
+- **Repository Catalog (`plugins.min.json`)**: Fetch and parse `PluginMetadata` from single or multiple repositories (`fetchPlugins(repoUrls, forceRefresh)`) with `ETag` / `Last-Modified` / `304 Not Modified` caching.
+- **Updates, Rollback & Caching**: Semantic version update detection (`checkForUpdates`, `isBreakingChange`), pre-download HTTP `HEAD` metadata (`fetchUpdateMetadata`), bounded parallel batch updates (`updatePlugins`, `updateAll`), transient `IOException` retries, optional `sha256` verification, atomic `.tmp` → `.js` disk caching, and post-update rollback (`canRollback`, `rollbackPlugin`).
 - **Embedded JS Runtime (QuickJS)**: Runs compiled CommonJS LNReader plugins via `quickjs-kt` (full ES2023 support including `/u` regexes, `async`/`await`, and native `Promise`) on a dedicated single-thread coroutine dispatcher per plugin.
 - **LNReader Runtime Shims**:
   - `@libs/fetch` (`fetchApi`, `fetchText`, `fetchFile`, `fetch`, `Headers`, `FormData`) backed by **OkHttp**
@@ -38,7 +38,15 @@ val searchResults = plugin.searchNovels("shadow", pageNo = 1)
 val novel = plugin.parseNovel(popular.first().path)
 val chapterHtml = plugin.parseChapter(novel.chapters.first().path)
 
-// 4. Release resources when done
+// 4. Check for updates and apply/rollback if needed
+val updates = kit.checkForUpdates(installed = listOf(metadata))
+val results = kit.updatePlugins(updates)
+if (kit.canRollback(metadata.id)) {
+    val previous = kit.rollbackPlugin(metadata.id)
+    previous?.close()
+}
+
+// 5. Release resources when done
 plugin.close()
 ```
 
