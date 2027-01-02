@@ -78,11 +78,17 @@ publishing {
         register<MavenPublication>("release") {
             groupId = "com.github.lnreader"
             artifactId = "lnreader-kit"
-            version = "1.3.0"
+            version = System.getenv("LIB_VERSION")?.takeIf { it.isNotBlank() } ?: "1.3.0"
 
             afterEvaluate {
                 from(components["release"])
             }
+        }
+    }
+    repositories {
+        maven {
+            name = "localRepo"
+            url = uri(rootProject.layout.buildDirectory.dir("repo"))
         }
     }
 }
