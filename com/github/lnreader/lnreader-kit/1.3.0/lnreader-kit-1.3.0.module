@@ -56,11 +56,11 @@
         {
           "name": "lnreader-kit-1.3.0.aar",
           "url": "lnreader-kit-1.3.0.aar",
-          "size": 309154,
-          "sha512": "dda505acb5b2a63b2ec3b4f8347056c6f6654e7a130b90c9dbe22821a1b987dd719ae31c37e98b19288d111c2d3c191c36c62c1e065b306d806ca5ac5aa4842d",
-          "sha256": "7993602e5e6da7fa6c7afb977d7b758d29d59f1872a7e3e43aaf8f904eb68aeb",
-          "sha1": "af182edef23e0f5cbcdf2fd7f1d8a765058af5ab",
-          "md5": "5cce720926666c6980af5515728b0822"
+          "size": 309150,
+          "sha512": "45521c5e08bef85e07aa0f1b39ad701c21abb805109e88333d84df36c244ebf16de311bb61d127e3ceb6f8a0987453e2d39fa587f1bf2bb7e7c16cf4ad84cb2f",
+          "sha256": "4bbcdcbc98c470fee8e2ebc2dccb028ad09c4d35c080f132e0e041d85bdcb444",
+          "sha1": "f287e01e11bbcce2ac1f4bbd81766cdde2f10626",
+          "md5": "c666041b4b350938936e0bce452ac1f2"
         }
       ]
     },
@@ -134,11 +134,11 @@
         {
           "name": "lnreader-kit-1.3.0.aar",
           "url": "lnreader-kit-1.3.0.aar",
-          "size": 309154,
-          "sha512": "dda505acb5b2a63b2ec3b4f8347056c6f6654e7a130b90c9dbe22821a1b987dd719ae31c37e98b19288d111c2d3c191c36c62c1e065b306d806ca5ac5aa4842d",
-          "sha256": "7993602e5e6da7fa6c7afb977d7b758d29d59f1872a7e3e43aaf8f904eb68aeb",
-          "sha1": "af182edef23e0f5cbcdf2fd7f1d8a765058af5ab",
-          "md5": "5cce720926666c6980af5515728b0822"
+          "size": 309150,
+          "sha512": "45521c5e08bef85e07aa0f1b39ad701c21abb805109e88333d84df36c244ebf16de311bb61d127e3ceb6f8a0987453e2d39fa587f1bf2bb7e7c16cf4ad84cb2f",
+          "sha256": "4bbcdcbc98c470fee8e2ebc2dccb028ad09c4d35c080f132e0e041d85bdcb444",
+          "sha1": "f287e01e11bbcce2ac1f4bbd81766cdde2f10626",
+          "md5": "c666041b4b350938936e0bce452ac1f2"
         }
       ]
     },
